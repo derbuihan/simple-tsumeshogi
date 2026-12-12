@@ -16,7 +16,7 @@ import { parseSfen } from './shogi/sfen';
 import type { Color, HandType, Position } from './shogi/types';
 import { BoardView, type Selection } from './ui/boardView';
 import { loadReviewHintSeen, saveReviewHintSeen } from './ui/reviewHint';
-import { streakAfterSuccess } from './ui/ghost/rules';
+import { streakAfterFailure, streakAfterSuccess } from './ui/ghost/rules';
 import { Sound } from './ui/sound';
 
 /** 挑戦の結果 */
@@ -410,7 +410,7 @@ export class App {
       const rare = result.feats.some((f) => f.rare);
       const problem = this.problem!;
       const moves = this.lastAttempt;
-      // 連チャン：自力で、この起動中に初めて解いた問題だけ数える
+      // 幽霊が育つのは、自力で、この起動中に初めて解いたときだけ
       const before = this.streak;
       this.streak = streakAfterSuccess(before, this.viewedAnswer, this.solvedThisSession.has(problem.id));
       if (!this.viewedAnswer) this.solvedThisSession.add(problem.id);
@@ -424,18 +424,19 @@ export class App {
         })
         .then(() => this.openResultDialog(seq));
     } else {
-      this.loseStreak();
+      this.shrinkGhost();
       setTimeout(() => this.openResultDialog(seq), FAILURE_DIALOG_DELAY_MS);
     }
     this.board.ghost?.sleepLater();
   }
 
-  /** 不正解・ギブアップ：連チャンが切れ、幽霊はしょんぼりして駒台へ帰る */
-  private loseStreak(): void {
-    this.streak = 0;
+  /** 不正解・ギブアップ：幽霊が1段しぼむ。0になったら駒台へ帰る */
+  private shrinkGhost(): void {
+    const before = this.streak;
+    this.streak = streakAfterFailure(before);
     // 幽霊の演出で魂が抜けていく音が鳴らないとき（出さない設定・連チャン0で駒台にいる・動きを減らす設定）は、
     // 代わりに短い下降音を鳴らす。不正解が音で伝わらないことがないようにする
-    const ghostSounds = this.board.ghost?.fail() ?? false;
+    const ghostSounds = this.board.ghost?.fail(before, this.streak) ?? false;
     if (!ghostSounds) this.sound.miss();
   }
 
@@ -596,7 +597,7 @@ export class App {
         this.lastAttempt = this.session?.moves.slice() ?? [];
         if (this.problem) this.history.record(this.problem.id, 'giveup');
         this.viewedAnswer = true;
-        this.loseStreak();
+        this.shrinkGhost();
         this.board.ghost?.sleepLater();
         // 自分で解答を見ると決めたので、結果のカードは出さずにすぐ解答の振り返りにする
         this.resultSeq++;
@@ -750,6 +751,7 @@ export class App {
       targets: this.targetsFor(this.selection),
       lastMove,
       interactive,
+      attempt: phase.kind === 'playing' ? this.attemptSeq : undefined,
       replay: phase.kind === 'result' && phase.dialog === 'closed' && !this.settingsOpen,
       missed: this.isMissedStep(),
       replayHint: !this.reviewHintSeen,

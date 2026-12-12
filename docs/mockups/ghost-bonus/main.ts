@@ -1,13 +1,13 @@
 /**
  * 魂を食べて育つ幽霊のサンプル。
  *
- * 流れ（連チャン＝アプリを開いている間の連続正解。数字は出さない）
+ * 流れ（成長段階は自力で初めて解いたら1つ増え、失敗で1つ減る。本体では数字を出さない）
  *   開いたとき   幽霊は攻方の駒台の上にちょこんと座っている
  *   詰ませると   玉から魂が抜け、幽霊が食べる（1問目は駒台から食べに行く）。もぐもぐする瞬間にぐっと大きくなり、それから喜ぶ。
  *                以後は盤の裏（駒の下）に住みつき、正解するたびに大きくなる
  *   次の問題     盤の裏の幽霊が、そのまま次の玉のそばへ移動して隠れる（隠れる側は毎回ランダム）
  *   照明         玉を中心に、連チャンが伸びるほど 青白 → 青 → 紫 → 桃 → 金 と熱くなる。10連で虹色
- *   逃げられた   しょんぼりして駒台へ帰る
+ *   逃げられた   しょんぼりして1段しぼむ。0になったら駒台へ帰る
  *
  * 詰め方で変わる演出（src/game/finish.ts で、詰ませた手順と局面から判定する）
  *   最後の駒の種類  魂の色（歩は白・香は水色・桂は緑・銀は銀・金は金・角は紫・飛は赤。成駒は色が濃くなる）
@@ -33,6 +33,7 @@ import { parseSfen } from '../../../src/shogi/sfen';
 import type { PieceType, Position } from '../../../src/shogi/types';
 import { BoardView, type BoardViewModel } from '../../../src/ui/boardView';
 import { AnimationScope } from '../../../src/ui/effects/animationScope';
+import { streakAfterFailure } from '../../../src/ui/ghost/rules';
 import type { LandSound } from '../../../src/ui/sound';
 
 /** 通しで見せる問題（手数と詰め方がばらけるように選んだ） */
@@ -912,6 +913,7 @@ async function loadProblem(i: number, move = true): Promise<void> {
     zzz = null;
   }
   grow();
+  where = streak === 0 ? 'stand' : 'board';
   pi = (i + problems.length) % problems.length;
   problem = problems[pi];
   const start = parseSfen(problem.sfen);
@@ -967,21 +969,27 @@ async function solve(): Promise<void> {
 }
 
 async function fail(): Promise<void> {
-  running++;
+  const run = ++running;
+  streak = streakAfterFailure(pending ?? streak);
   pending = null;
   react('sad');
-  setTimeout(() => showCard(false, streak), 700);
-  await sleep(1500);
-  streak = 0;
+  await sleep(700);
+  if (run !== running) return;
+  showCard(false, streak);
   paintLight();
-  if (where === 'board') {
+  if (streak > 0) {
+    where = 'board';
+    clip(true);
+    density();
+    place(spotFor(SIZE[streak]));
+  } else if (where === 'board') {
     where = 'stand';
     clip(false);
     await travel(standSpot(), 1100);
     density();
     pose.style.opacity = String(REST);
   }
-  armSleep();
+  if (run === running) armSleep();
 }
 
 function sleep(ms: number): Promise<void> {
@@ -1028,7 +1036,7 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-streak]'))
 for (const b of document.querySelectorAll<HTMLElement>('[data-react]')) b.addEventListener('click', () => react(b.dataset.react as Reaction));
 
 // ---- 起動・撮影用 ----
-// ?streak=N  連チャン（0 は駒台）   ?pi=N  問題（PROBLEM_IDS の番号）
+// ?streak=N  成長段階（0 は駒台）   ?pi=N  問題（PROBLEM_IDS の番号）
 // ?eat=kind  食べ方を決める          ?sleep=ms  結果が出てから眠るまで
 // ?flow=mate&hold=ms   最後の手を指して詰ませ、hold ms 後に止める
 // ?flow=check&hold=ms  1手目（王手）を指して、hold ms 後に止める

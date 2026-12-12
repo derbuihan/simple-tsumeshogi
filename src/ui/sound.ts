@@ -156,20 +156,19 @@ export class Sound {
     this.thump(t, 110 + Math.random() * 30, 0.07, 0.25);
   }
 
-  /** 魂が抜けていく：ひゅうっと上る、細い音。i 番目／n 個で、抜けるほど低く小さくなる */
-  release(i: number, n: number): void {
+  /** 魂が抜けていく：ひゅうっと上る、細い音 */
+  release(): void {
     const ctx = this.ready();
     if (!ctx) return;
     const t = ctx.currentTime;
-    const f = 1050 * 2 ** (-(n > 1 ? i / (n - 1) : 0));
-    const vol = 0.09 * (1 - (n > 1 ? i / (n - 1) : 0) * 0.4);
+    const f = 1050;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f * 0.8, t);
     osc.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.35);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.04);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
     osc.connect(g).connect(this.master!);
     osc.start(t);

@@ -4,7 +4,7 @@ import type { PieceType } from '../../shogi/types';
 /**
  * 盤の裏の幽霊の決まりごと（DOM を使わない部分）。演出は ghostView.ts。
  *
- * 連チャン＝アプリを開いている間に、自力で初めて解いた問題が続いた数（保存しない・数字は出さない）。
+ * 幽霊の成長段階は、自力で初めて解いたら1つ増え、不正解やギブアップで1つ減る（保存しない・数字は出さない）。
  * 0 のとき幽霊は攻方の駒台の上にいて、初めて詰ませると盤の裏へ移り、以後は詰ませるたびに大きくなる。
  */
 
@@ -23,19 +23,15 @@ const clampStreak = (n: number) => Math.max(0, Math.min(MAX_STREAK, n));
 
 /**
  * 正解したあとの連チャン。自力で（解答を見ずに）、この起動中に初めて解いた問題だけ数える。
- * 解答を見た後のクリアや、同じ問題の再挑戦は、伸ばしも切りもしない
+ * 解答を見た後のクリアや、この起動中に自力で解いた問題の再クリアでは変わらない
  */
 export function streakAfterSuccess(streak: number, viewedAnswer: boolean, solvedBefore: boolean): number {
   return viewedAnswer || solvedBefore ? streak : clampStreak(streak + 1);
 }
 
-/**
- * 逃げられて連チャン streak が切れたとき、食べた魂が1つずつ抜けていくたびの大きさ（マス数）。
- * 抜けた魂の数＝連チャン（10連以上は 10 個）。最後は駒台の大きさになる
- */
-export function deflateSizes(streak: number): number[] {
-  const n = clampStreak(streak);
-  return Array.from({ length: n }, (_, i) => SIZES[n - 1 - i]);
+/** 不正解・ギブアップで1段下がる。0より小さくならない */
+export function streakAfterFailure(streak: number): number {
+  return Math.max(0, clampStreak(streak) - 1);
 }
 
 /** 魂の食べ方 */

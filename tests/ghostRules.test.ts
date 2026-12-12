@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finish } from '../src/game/finish';
 import {
-  deflateSizes,
   DIRS,
   eatsFor,
   extraSoulsFor,
@@ -10,11 +9,10 @@ import {
   kingSoulOf,
   MAX_STREAK,
   pickDir,
-  SIZES,
   sizeFor,
   soulLookOf,
-  STAND_SIZE,
   spotNear,
+  streakAfterFailure,
   streakAfterSuccess,
   type Cells,
 } from '../src/ui/ghost/rules';
@@ -35,7 +33,7 @@ describe('連チャン', () => {
     expect(streakAfterSuccess(MAX_STREAK, false, false)).toBe(MAX_STREAK);
   });
 
-  it('解答を見た後のクリアや、同じ問題の再挑戦は、伸ばしも切りもしない', () => {
+  it('解答を見た後のクリアや、自力で解いた問題の再クリアでは変わらない', () => {
     expect(streakAfterSuccess(3, true, false)).toBe(3);
     expect(streakAfterSuccess(3, false, true)).toBe(3);
   });
@@ -95,14 +93,13 @@ describe('隠れ場所', () => {
 });
 
 describe('逃げられたとき', () => {
-  it('連チャンの数だけ魂が抜け、そのたびに1段ずつしぼんで、駒台の大きさで終わる', () => {
-    expect(deflateSizes(3)).toEqual([SIZES[2], SIZES[1], STAND_SIZE]);
-    expect(deflateSizes(1)).toEqual([STAND_SIZE]);
-    expect(deflateSizes(0)).toEqual([]);
+  it('1回につき1段だけ下がる', () => {
+    expect(streakAfterFailure(5)).toBe(4);
+    expect(streakAfterFailure(MAX_STREAK)).toBe(MAX_STREAK - 1);
   });
 
-  it('10連より多くは抜けない', () => {
-    expect(deflateSizes(MAX_STREAK + 5)).toHaveLength(MAX_STREAK);
-    expect(deflateSizes(MAX_STREAK)[0]).toBe(SIZES[MAX_STREAK - 1]);
+  it('失敗が続いても0より小さくならない', () => {
+    expect(streakAfterFailure(1)).toBe(0);
+    expect(streakAfterFailure(0)).toBe(0);
   });
 });

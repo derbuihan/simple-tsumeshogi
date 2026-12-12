@@ -250,6 +250,12 @@
 
 
 @media (prefers-reduced-motion: reduce) {
+  .haunt-light,
+  .spirit,
+  .spirit.growing,
+  .spirit-flip {
+    transition: none;
+  }
   .spirit-float,
   .soul img,
   .zzz span,
@@ -260,13 +266,13 @@
 
 /* ---- 逃げられた ---- */
 
-/* 魂が抜けるたびに、その場で少しずつしぼむ */
+/* 魂が1つ抜け、その場で1段しぼむ */
 .spirit.shrinking {
   transition:
-    left var(--shrink, 0.3s) ease-out,
-    top var(--shrink, 0.3s) ease-out,
-    width var(--shrink, 0.3s) ease-out,
-    height var(--shrink, 0.3s) ease-out,
+    left 0.34s ease-out,
+    top 0.34s ease-out,
+    width 0.34s ease-out,
+    height 0.34s ease-out,
     opacity 0.9s ease;
 }
 /* 駒台に帰ってついた、ため息の煙 */

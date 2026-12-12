@@ -8,7 +8,6 @@ import {
   extraSoulsFor,
   HUES,
   kingSoulOf,
-  deflateSizes,
   MAX_STREAK,
   PLAIN_LOOK,
   pickDir,
@@ -32,7 +31,7 @@ import {
  * - 盤の裏では玉方の玉のそばに隠れ、玉が動けば追いかける。照明も玉を中心に灯し、連チャンで熱くなる（10連で虹）
  * - 着地のたびに、手の種類（指す・取る・成る・打つ・応手）でリアクションする。手の良し悪しでは変えない
  * - 結果が出た後にしばらく触らないと眠る（考えている間は眠らない）
- * - 逃げられると、食べた魂が1つずつ抜けてしぼみ、とぼとぼ駒台へ帰ってため息をつく
+ * - 逃げられると、最後に食べた魂が抜けて1段しぼむ。0になったら駒台へ帰ってため息をつく
  *
  * 決まりごと（大きさ・色・食べ方・隠れ場所）は rules.ts。演出の考え方は docs/ghost.md。
  */
@@ -56,8 +55,8 @@ export interface GhostSounds {
   gulp(soft?: boolean): void;
   /** もぐ（ひと噛み） */
   munch(): void;
-  /** 魂が抜けていく（i 番目／n 個。抜けるほど低くなる） */
-  release(i: number, n: number): void;
+  /** 魂が抜けていく */
+  release(): void;
   /** はぁ（駒台に帰ってため息） */
   sigh(): void;
 }
@@ -151,6 +150,7 @@ export class GhostView {
   destroy(): void {
     this.scope.cancel();
     window.clearTimeout(this.faceTimer);
+    window.clearTimeout(this.shrinkTimer);
     window.clearTimeout(this.sleepTimer);
     this.resize.disconnect();
     for (const ev of ['pointerdown', 'keydown'] as const) window.removeEventListener(ev, this.onInput);
@@ -173,7 +173,7 @@ export class GhostView {
     const moved = !this.king || !king || king.x !== this.king.x || king.y !== this.king.y;
     this.king = king;
     if (!stepped) {
-      // 次の問題・やり直し：育つ分を反映し、眠りを覚まして、新しい玉のそばへ移る（連チャンが切れていたら駒台へ）
+      // 次の問題・やり直し：今の段階で次の玉のそばへ移る。0なら駒台へ
       this.grow();
       this.stopSleep();
       if (this.streak === 0) this.where = 'stand';
@@ -212,28 +212,28 @@ export class GhostView {
   }
 
   /**
-   * 逃げられた（ギブアップも）：しょんぼりして駒台へ帰る。
-   * 魂が抜けていく演出（抜ける音・ため息）を始めたら true。しょんぼりするだけで音を鳴らさないときは false
+   * 逃げられた（ギブアップも）：App が決めた段階までしぼむ。
+   * 魂が抜けていく演出を始めたら true。幽霊の音を鳴らさないときは false
    */
-  fail(): boolean {
-    // 食べる途中（まだ育っていない）なら、その分は無かったことにする
-    const was = this.pending ?? this.streak;
+  fail(before: number, after: number): boolean {
+    // 演出の途中で次に進んでも、減ったあとの段階を使う
     this.pending = null;
-    const lost = this.eaten;
-    this.eaten = [];
-    if (this.where === 'stand' && was === 0) {
+    this.streak = after;
+    if (before === after) {
       if (!reducedMotion()) this.react('sad');
       return false;
     }
-    this.streak = 0;
+    const lost = this.eaten.pop() ?? PLAIN_LOOK;
     if (reducedMotion()) {
-      this.where = 'stand';
+      if (after === 0) this.where = 'stand';
+      else if (this.where === 'stand') this.moveToBoard();
       this.paintLight();
       this.density();
-      this.settleOnStand();
+      if (after === 0) this.settleOnStand();
+      else this.settle(this.spotNow());
       return false;
     }
-    void this.failShow(was, lost);
+    void this.failShow(lost);
     return true;
   }
 
@@ -309,11 +309,12 @@ export class GhostView {
       this.rest = 0.95;
       this.peak = 1;
     } else {
-      // 盤の裏：初めて住みついた問題だけ少し薄く、その後は駒が読める濃さ（約22%、反応の山で約43%）
+      // 盤の裏：段階1は少し薄く、段階2以上も駒が読める濃さにする
       this.spirit.style.opacity = this.streak <= 1 ? '0.36' : '0.5';
       this.rest = 0.44;
       this.peak = 0.85;
     }
+    this.pose.style.opacity = String(this.rest);
   }
 
   private relayout(): void {
@@ -324,10 +325,13 @@ export class GhostView {
 
   private settleOnStand(): void {
     this.clip(false);
+    this.settle(this.standSpot());
+  }
+
+  private settle(to: Spot): void {
     this.takeover();
-    this.spirit.classList.remove('shrinking');
-    this.place(this.standSpot());
-    this.pose.style.opacity = String(this.rest);
+    this.spirit.classList.remove('growing', 'shrinking');
+    this.place(to);
     this.setFace('idle');
   }
 
@@ -337,8 +341,9 @@ export class GhostView {
     this.clip(true);
   }
 
-  /** 照明を灯す。st: 見せる連チャン（逃げられて魂が抜けていく間は、抜けるたびに冷めていく） */
-  private paintLight(st = this.streak): void {
+  /** 今の段階に合わせて玉の周りを照らす */
+  private paintLight(): void {
+    const st = this.streak;
     const light = this.light;
     light.classList.toggle('rainbow', st >= MAX_STREAK);
     const frame = this.host.board.closest<HTMLElement>('.board-area');
@@ -392,6 +397,7 @@ export class GhostView {
     const from = { transform: cs.transform, opacity: Number(cs.opacity) };
     this.scope.cancel();
     this.scope = new AnimationScope();
+    this.spirit.classList.remove('traveling');
     window.clearTimeout(this.faceTimer);
     return { s: this.scope, from };
   }
@@ -407,13 +413,14 @@ export class GhostView {
    * 今いる所から、ふわふわ移動する。進む向きを向き、着いたら玉のほうを向く。
    * face: 移動中の顔（null なら変えない）。trudge: しょんぼり、垂れ下がってとぼとぼ進む（着いても顔は戻さない）
    */
-  private async travel(to: Spot, ms: number, o: { face?: Face | null; trudge?: boolean } = {}): Promise<void> {
+  private async travel(to: Spot, ms: number, o: { face?: Face | null; trudge?: boolean } = {}): Promise<AnimationScope | undefined> {
     if (reducedMotion()) {
-      this.place(to);
+      this.settle(to);
       return;
     }
-    const { s, from } = this.takeover();
     const now = this.local(this.spirit.getBoundingClientRect());
+    const { s, from } = this.takeover();
+    this.spirit.classList.remove('growing', 'shrinking');
     this.spirit.style.setProperty('--travel', `${ms}ms`);
     this.spirit.classList.add('traveling');
     this.place(to, to.left > now.left);
@@ -433,11 +440,10 @@ export class GhostView {
         : [from, { transform: 'rotate(-5deg) translateY(-3%)', offset: 0.25 }, { transform: 'rotate(5deg)', offset: 0.5 }, { transform: 'rotate(-4deg) translateY(-3%)', offset: 0.75 }, this.restFrame()],
       { duration: ms, easing: 'ease-in-out', fill: o.trudge ? 'forwards' : 'none' },
     );
-    await s.wait(ms);
+    if (!(await s.wait(ms))) return;
     this.spirit.classList.remove('traveling');
-    if (!s.active) return;
     this.flip.classList.toggle('right', to.faceRight);
-    if (o.trudge) return;
+    if (o.trudge) return s;
     await s.wait(300);
     if (s.active) this.setFace('idle');
   }
@@ -541,36 +547,29 @@ export class GhostView {
   // ---- 逃げられた ----
 
   /**
-   * 逃げられた：しょんぼりして、食べた魂が1つずつ体から抜けていく（抜けるたびにしぼみ、照明も冷める）。
-   * 駒台の大きさまでしぼんだら、とぼとぼ駒台へ帰ってため息をつく。
-   * 途中で次の問題へ進んだら、update が駒台へ帰す（takeover でこの演出は止まる）
+   * 魂が1つ抜けた瞬間にしぼみ、照明が冷める。0なら駒台へ帰ってため息をつく。
+   * 途中で次の問題へ進んだら、update がこの演出を止めて減少後の大きさで配置する
    */
-  private async failShow(was: number, lost: (SoulLook | 'rainbow')[]): Promise<void> {
+  private async failShow(lost: SoulLook | 'rainbow'): Promise<void> {
     const { s, from } = this.takeover();
     this.setFace('sad');
     void s.animate(this.pose, [from, { transform: 'translateY(4%) scale(.96)', opacity: this.rest * 0.75 }], { duration: 600, easing: 'ease-in-out', fill: 'forwards' });
-    await s.wait(700);
-    const sizes = deflateSizes(was);
-    const gap = Math.min(340, 2000 / Math.max(1, sizes.length));
-    for (const [i, size] of sizes.entries()) {
-      if (!s.active) return;
-      this.releaseSoul(s, lost[lost.length - 1 - i] ?? PLAIN_LOOK);
-      this.host.sounds.release(i, sizes.length);
-      this.paintLight(was - i - 1);
-      this.shrinkTo(size, gap);
-      void s
-        .animate(this.pose, [{ transform: 'translateY(4%) scale(.96)' }, { transform: 'translateY(2%) scale(1.03, .9)', offset: 0.3 }, { transform: 'translateY(4%) scale(.96)' }], { duration: gap * 0.9, easing: 'ease-out' });
-      await s.wait(gap);
-    }
-    await s.wait(450);
-    if (!s.active || this.streak !== 0) return;
-    this.where = 'stand';
+    if (!(await s.wait(700))) return;
+    this.releaseSoul(s, lost);
+    this.host.sounds.release();
     this.paintLight();
+    this.density();
+    this.shrink();
+    void s.animate(this.pose, [{ transform: 'translateY(4%) scale(.96)' }, { transform: 'translateY(2%) scale(1.03, .9)', offset: 0.3 }, { transform: 'translateY(4%) scale(.96)' }], { duration: 300, easing: 'ease-out' });
+    if (!(await s.wait(790))) return;
+    if (this.streak > 0) {
+      if (await this.poseTo(s, this.restFrame(), 450, 'ease-in-out')) this.setFace('idle');
+      return;
+    }
+    this.where = 'stand';
     this.clip(false);
-    await this.travel(this.standSpot(), 1500, { face: 'sad', trudge: true });
-    // travel が新しい scope を作るので、続きはそちらで見る
-    const t = this.scope;
-    if (!t.active || this.where !== 'stand') return;
+    const t = await this.travel(this.standSpot(), 1500, { face: 'sad', trudge: true });
+    if (!t?.active) return;
     this.density();
     this.sigh(t);
     this.host.sounds.sigh();
@@ -606,12 +605,11 @@ export class GhostView {
   }
 
   /** 魂が抜けた分だけ、その場で小さくなる（玉のそばのまま） */
-  private shrinkTo(size: number, ms: number): void {
-    this.spirit.style.setProperty('--shrink', `${Math.max(200, ms)}ms`);
+  private shrink(): void {
     this.spirit.classList.add('shrinking');
-    this.place(this.spotNow(size));
+    this.place(this.spotNow());
     window.clearTimeout(this.shrinkTimer);
-    this.shrinkTimer = window.setTimeout(() => this.spirit.classList.remove('shrinking'), Math.max(200, ms) + 50);
+    this.shrinkTimer = window.setTimeout(() => this.spirit.classList.remove('shrinking'), 390);
   }
 
   /** 駒台に着いて、はぁ…とため息の煙を吐く */

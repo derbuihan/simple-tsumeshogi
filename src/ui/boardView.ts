@@ -23,6 +23,8 @@ export interface BoardViewModel {
   lastMove: string | null;
   /** 入力を受け付けるか */
   interactive: boolean;
+  /** 挑戦の番号。同じ局面からやり直すときも幽霊を置き直す */
+  attempt?: number;
   /** 振り返り中か（盤の左側のタップで戻る、右側で進む） */
   replay: boolean;
   /** 直前の手が詰みを逃した手か（振り返りで、そのマスを赤く示す） */
@@ -186,6 +188,8 @@ export class BoardView {
         this.ghost?.land(s);
       };
       this.landed = step ? playStep(this.scope, this.fx, step, { dropFrom, handBefore: handBefore!, onLand }).catch(console.error) : Promise.resolve();
+    } else if (model.attempt !== undefined && model.attempt !== prev?.attempt) {
+      this.ghost?.update(model.position, model.bottom, false, false);
     }
     this.renderMarks(model);
   }
