@@ -647,11 +647,20 @@ button {
   flex: 1;
   min-width: 0;
 }
+.review-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5em, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
 .step {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
   text-align: right;
+}
+.review-controls .step {
+  text-align: center;
 }
 .segmented {
   display: flex;

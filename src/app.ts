@@ -26,7 +26,7 @@ type Result =
   /** missedAt: 詰みを逃した攻方の手（1始まり） */
   | { kind: 'failure'; reason: FailureReason | 'giveup'; missedAt?: number };
 
-/** 結果が出た後の振り返り。盤の左右をタップして手順を1手ずつ戻る・進む */
+/** 結果が出た後の振り返り。選んだ手順を1手ずつ戻る・進む */
 interface Review {
   line: 'model' | 'mine';
   step: number;
@@ -616,9 +616,15 @@ export class App {
         }
         break;
       case 'review':
-        // 正解の振り返りは自分の手順を初手から見直す（結果のカードが出ている間は詰みの局面のまま）
-        if (phase.kind === 'result') this.phase = { ...phase, review: { line: 'mine', step: this.mineStartStep(phase.result) }, dialog: 'closed' };
-        break;
+        if (phase.kind !== 'result') return;
+        this.phase = { ...phase, review: { line: 'mine', step: this.mineStartStep(phase.result) }, dialog: 'closed' };
+        this.render();
+        if (phase.result.kind === 'failure') this.focusReviewButton('review-next');
+        return;
+      case 'review-prev':
+      case 'review-next':
+        this.stepReview(action === 'review-prev' ? -1 : 1, true);
+        return;
       case 'line-mine':
         if (phase.kind === 'result') this.phase = { ...phase, review: { line: 'mine', step: this.mineStartStep(phase.result) } };
         break;
@@ -667,23 +673,33 @@ export class App {
   }
 
   /** 振り返りで1手戻る（-1）・進む（+1） */
-  private stepReview(dir: -1 | 1): void {
+  private stepReview(dir: -1 | 1, fromButton = false): void {
     const phase = this.phase;
     if (phase.kind !== 'result' || phase.dialog !== 'closed') return;
     const max = this.answerLine(phase.review.line).length;
     const step = Math.max(0, Math.min(max, phase.review.step + dir));
     if (step === phase.review.step) return;
     this.phase = { ...phase, review: { ...phase.review, step } };
-    if (!this.reviewHintSeen) {
+    if (!fromButton && !this.reviewHintSeen) {
       this.reviewHintSeen = true;
       saveReviewHintSeen();
     }
+    const focused = document.activeElement;
+    const action = focused instanceof HTMLButtonElement ? focused.dataset.action : undefined;
     this.render();
+    if (action === 'review-prev' || action === 'review-next') this.focusReviewButton(action);
   }
 
-  /** 振り返りで自分の手順を開いたときの手数。正解なら初手から、不正解なら最後の局面から */
+  /** 手送りでパネルを描き直した後も、使える手送りボタンにフォーカスを置く */
+  private focusReviewButton(action: 'review-prev' | 'review-next'): void {
+    const button = this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]:enabled`) ??
+      this.panel.querySelector<HTMLButtonElement>('.review-controls button:enabled');
+    button?.focus({ preventScroll: true });
+  }
+
+  /** 正解なら初期局面、不正解なら詰みを逃した手を指した直後（該当する手がなければ最後の局面） */
   private mineStartStep(result: Result): number {
-    return result.kind === 'success' ? 0 : this.lastAttempt.length;
+    return result.kind === 'success' ? 0 : (result.missedAt ?? this.lastAttempt.length);
   }
 
   private answerLine(line: 'model' | 'mine'): string[] {
@@ -744,6 +760,7 @@ export class App {
       }
     }
     const interactive = (this.checks.length > 0 || this.preparing) && !this.pendingPromotion && !this.confirmGiveup && !this.settingsOpen;
+    const showReviewControls = phase.kind === 'result' && phase.result.kind === 'failure' && phase.result.reason !== 'giveup';
     this.board.render({
       position,
       bottom: p.attacker,
@@ -754,12 +771,12 @@ export class App {
       attempt: phase.kind === 'playing' ? this.attemptSeq : undefined,
       replay: phase.kind === 'result' && phase.dialog === 'closed' && !this.settingsOpen,
       missed: this.isMissedStep(),
-      replayHint: !this.reviewHintSeen,
+      replayHint: !showReviewControls && !this.reviewHintSeen,
     });
   }
 
   /**
-   * 下のパネル。高さは固定で、ボタンはどの状態でも一番下の同じ位置に置く
+   * 下のパネル。問題を切り替える操作は一番下に置く
    * （左：やり直す・再挑戦、右：解答を見る・次の問題）。
    */
   private renderPanel(): void {
@@ -795,16 +812,23 @@ export class App {
       case 'result': {
         const { result, review } = phase;
         const success = result.kind === 'success';
+        const showControls = !success && result.reason !== 'giveup';
         const line = this.answerLine(review.line);
         const missed = this.isMissedStep();
+        const step = `<span class="step${missed ? ' missed' : ''}"${missed ? ' title="この手で詰みを逃しました"' : ''}>${missed ? '▲' : ''}${review.step}/${line.length}手</span>`;
         html = `<div class="review-bar">
             <span class="mark ${success ? 'success' : 'failure'}" aria-label="${success ? '正解' : '不正解'}">${success ? '✓' : '✗'}</span>
             <div class="segmented" role="tablist" aria-label="振り返る手順">
               <button type="button" role="tab" aria-selected="${review.line === 'mine'}" class="${review.line === 'mine' ? 'on' : ''}" data-action="line-mine"${this.lastAttempt.length ? '' : ' disabled'}>あなたの手順</button>
               <button type="button" role="tab" aria-selected="${review.line === 'model'}" class="${review.line === 'model' ? 'on' : ''}" data-action="line-model">解答（${p?.length}手）</button>
             </div>
-            <span class="step${missed ? ' missed' : ''}"${missed ? ' title="この手で詰みを逃しました"' : ''}>${missed ? '▲' : ''}${review.step}/${line.length}手</span>
+            ${showControls ? '' : step}
           </div>
+          ${showControls ? `<div class="review-controls" role="group" aria-label="1手ずつ振り返る">
+            ${btn('review-prev', '◀ 前の手', 'secondary', review.step === 0)}
+            ${step}
+            ${btn('review-next', '次の手 ▶', 'secondary', review.step === line.length)}
+          </div>` : ''}
           <div class="actions">
             ${btn('retry', '再挑戦', success ? 'secondary' : 'primary')}
             ${btn('next', '次の問題 →', success ? 'primary' : 'secondary')}
@@ -913,7 +937,9 @@ export class App {
     return `<div class="dialog result-card" role="dialog" aria-modal="true" tabindex="-1" aria-label="不正解">
         <p class="result failure">✗ ${FAILURE_TEXT[result.reason]}</p>
         ${at}
-        ${btn('retry', '再挑戦', 'primary main')}
+        ${this.lastAttempt.length
+          ? `<div class="actions">${btn('retry', '再挑戦', 'primary main')}${btn('review', '振り返る', 'secondary main')}</div>`
+          : btn('retry', '再挑戦', 'primary main')}
         <div class="actions">${btn('next', '次の問題', 'secondary')}${btn('line-model', '解答を見る', 'secondary')}</div>
       </div>`;
   }
