@@ -24,6 +24,8 @@ export class MateClient extends UsiEngine implements MateSolverLike {
     // 既定は Threads 4・USI_Hash 1024 なので必ず設定し直す。DepthLimit 0 は手数の上限なし（遠回りの詰みも詰み）
     await client.boot('YaneuraOuMate', 'yaneuraou.mate.js', [
       ['Threads', '1'],
+      // 既定の GPSdfpn は「詰まない」の証明が大きく減る（docs/engine-tuning.md 結果5）
+      ['SolverType', '32bitNodeSolver'],
       ['USI_Hash', '64'],
       ['DepthLimit', '0'],
       ['PvInterval', '0'],

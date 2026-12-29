@@ -15,7 +15,7 @@ let w = null; e.addMessageListener((l) => { if (w?.p(l)) { const x = w; w = null
 const ask = (c, p) => new Promise((r) => { w = { p, r }; e.postMessage(c); });
 await ask('usi', (l) => l === 'usiok');
 const opts = which === 'mate'
-  ? [['Threads', '1'], ['USI_Hash', '64'], ['DepthLimit', '0'], ['PvInterval', '0']]
+  ? [['Threads', '1'], ['SolverType', '32bitNodeSolver'], ['USI_Hash', '64'], ['DepthLimit', '0'], ['PvInterval', '0']]
   : [['Threads', '4'], ['USI_Hash', '16'], ['EvalDir', '/eval'], ['NetworkDelay', '0'], ['NetworkDelay2', '0'], ['MinimumThinkingTime', '100']];
 for (const [k, v] of opts) e.postMessage(`setoption name ${k} value ${v}`);
 await ask('isready', (l) => l === 'readyok');

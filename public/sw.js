@@ -15,7 +15,7 @@
 // ⚠ 応答の本体は必ず最後まで読まれるようにする（clone した片方を読まずに捨てない）。
 
 const APP_CACHE = 'app-v1';
-const ENGINE_CACHE = 'engine-v1';
+const ENGINE_CACHE = 'engine-v2';
 const PROBLEM_CACHE = 'problems-v1';
 const CACHES = [APP_CACHE, ENGINE_CACHE, PROBLEM_CACHE];
 /** キャッシュするページ（start_url）。index.html の見張りもこのキーを消す */

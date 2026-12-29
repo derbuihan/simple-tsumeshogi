@@ -10,7 +10,7 @@ simple-tsumeshogi: a personal PWA for solving real-game tsumeshogi (mate problem
 - `src/settings.ts` holds the settings and their per-field validation (localStorage `tsume.settings.v1`).
 - `worker/index.ts` is the Cloudflare Worker: `/api/history` (D1, rate-limited writes), `/problems/*` (R2) and `/__dev/*` (dev only). Everything else is static assets. `migrations/` holds the D1 schema.
 - `public/` holds the PWA files (`sw.js`, `manifest.webmanifest`, `_headers`, icons, fonts) and the prebuilt engines in `public/engine/`.
-- `engine/` is the engine build (YaneuraOu submodule and WASM patch). `scripts/` holds data, engine and icon scripts. `.cache/` holds problem data and toolchains and is not committed.
+- `engine/` is the engine build (YaneuraOu submodule and WASM build script). `scripts/` holds data, engine and icon scripts. `.cache/` holds problem data and toolchains and is not committed.
 - `tests/` holds the vitest tests. `tests/d1.ts` replays the migrations on `node:sqlite`.
 - `docs/` holds design notes: `move-feel.md` (sound and motion), `ghost.md`, `engine-tuning.md`, `minimal-hand.md`.
 

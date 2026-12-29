@@ -83,22 +83,20 @@
 ### ビルドのしかた
 
 公式の Makefile がそのまま使える。`engine/build.sh mate`（`npm run build:engine -- mate`）にまとめた。
-ソースは `npm run prepare:mate-engine` で取得したもの（`.cache/research/YaneuraOu`、コミット `2bc64b4`）を、ネイティブ版を消さないよう `engine/build/mate` にコピーし、パッチを当ててビルドする。
+ソースは `npm run prepare:mate-engine` で取得したもの（`.cache/research/YaneuraOu`、コミット `82dc23c2`）を、ネイティブ版を消さないよう `engine/build/mate` にコピーしてビルドする。
 
 ```bash
 npm run prepare:mate-engine        # 公式ソースの取得（ネイティブ版のビルドも行う）
 npm run build:engine -- mate       # public/engine/yaneuraou.mate.{js,wasm,worker.js}
 ```
 
-- wasm は約600KB で、評価関数ファイルは要らない。
-- パッチ（`engine/mate-engine-wasm.patch`）は2行だけ。
-  - 探索の終了を100msごとに確かめていたのを1msごとにした。そのままだと、すぐ解ける局面でも1回に最低100msかかる。
-  - 1ms 未満で解けると速度の計算が0で割るので、それを避けた（WASM では例外で止まる）。
+- wasm は約2.5MB（`2bc64b4` では約600KB）で、評価関数ファイルは要らない。
+- パッチは要らない。`2bc64b4` では、探索の終了を100msごとにしか確かめない点と、1ms 未満で解けると0で割る点を直すパッチを当てていたが、どちらも本家で直った。
 - 公式の既定から2つ変えている。
   - 前もって作るスレッドの数（`PTHREAD_POOL_SIZE`）を32から4に。そのままだとブラウザで Worker を32個作る。
   - 書き出し名（`EXPORT_NAME`）を `YaneuraOuMate` に。mini と同じ `YaneuraOu` だと、ブラウザで両方を読み込めない。
-- ⚠ 一部のファイルだけを `make normal` でビルドし直すと、`tournament` でビルドした残りと設定が食い違い、`go mate` が応答しなくなった。必ず `clean tournament` でビルドし直すこと。
-- エンジンの既定値は `Threads 4`・`USI_Hash 1024` なので、使うときは必ず設定し直す。
+- ⚠ 一部のファイルだけを `make normal` でビルドし直すと、`tournament` でビルドした残りと設定が食い違い、`go mate` が応答しなくなった。必ず `clean` してから `tournament` でビルドし直すこと（`-j` で同時に走らせない）。
+- エンジンの既定値は `Threads 4`・`USI_Hash 1024`・`SolverType GPSdfpn`（結果5）なので、使うときは必ず設定し直す。
 
 ## 結果3：手数の上限をなくす（遠回りの詰みも詰み）
 
@@ -192,6 +190,25 @@ npm run build:engine -- mate       # public/engine/yaneuraou.mate.{js,wasm,worke
 
 使ってみて発熱やメモリ不足は出ていないので、今は何もしない。
 
+## 結果5：最新のやねうら王（`82dc23c2`）への更新
+
+2026-12-29 に、本家の `2bc64b4` から `82dc23c2` に上げた。結果1〜4は `2bc64b4` で測ったもの。
+
+詰み専用エンジンの既定のソルバーが、新しい `GPSdfpn` に変わった。結果3と同じ局面（上限なし・64MB・1スレッド）で比べた。
+時間の上限は1000ms（9手詰の初手の考える時間）。8つに分けて並列に測った（`2bc64b4` だけは分けずに、上限6秒で測った）。
+
+| エンジンとソルバー | 正しい手（600局面） | 間違った王手：詰む | 詰まない | 判定できず（`none` + 時間切れ） |
+|---|---|---|---|---|
+| `2bc64b4`（既定） | 全件を詰みと判定 | 113 | 215 | 70 + 0 |
+| `82dc23c2`・`GPSdfpn`（既定） | 全件を詰みと判定 | 124 | 40 | 174 + 60 |
+| `82dc23c2`・`32bitNodeSolver` | 全件を詰みと判定 | 113 | 215 | 69 + 1 |
+
+- **`GPSdfpn` は「詰まない」と証明できることが大きく減る。** 上限を6秒に延ばしても40件のまま。詰みは少し多く見つける。
+- アプリは、詰まないと分かった応手を玉方の応手に使う。そのため **`32bitNodeSolver` を明示した**。判定は更新前と同じになる。
+- メモリ：詰み専用エンジンは最初の探索の後で291MB（更新前は330MB）、mini は461MBで変わらない。50問（判定678回）続けても増えなかった。
+- `PTHREAD_POOL_SIZE=4` のままで、ヘッドレス Chrome で2つのエンジンが同時に動くことを確かめた。スマホでは測っていない。
+- エンジンを入れ替えたら、`public/sw.js` の `ENGINE_CACHE` の版を上げる（今回 `engine-v2`）。上げないと、前に開いた端末では古いエンジンが使われ続ける。
+
 ## 決めたこと
 
 - **mini を4スレッドにした**（`src/engine/EngineClient.ts`）。前もって作っておくスレッドの数（`PTHREAD_POOL_SIZE=4`、`engine/build.sh`）の範囲に収まる。ヘッドレス Chrome で11手詰を3問指し、応手が返ることを確かめた。スマホでは、電池の減りや発熱が増えるかもしれない。
@@ -199,7 +216,7 @@ npm run build:engine -- mate       # public/engine/yaneuraou.mate.{js,wasm,worke
 - **考える時間は変えない。** 延ばして判定が良くなるのは9・11手詰の序盤だけで、そこは演出で待ち時間を隠せる長さではない。
 - **正誤の判定を詰み専用エンジンに置き換えた**（`src/engine/MateClient.ts`、`src/game/session.ts`）。
   - 攻方が指したら、mini の探索と、詰み専用エンジンでの応手ごとの判定を同時に始める。持ち時間はどちらも今までの考える時間（`defenderMovetimeMs`）で、待ち時間は変わらない。
-  - 詰み専用エンジンは `Threads 1`・`USI_Hash 64`・`DepthLimit 0`（上限なし）。256MB は `none` が減るが、詰まないと分かるまで最大3.5秒かかる。
+  - 詰み専用エンジンは `Threads 1`・`SolverType 32bitNodeSolver`・`USI_Hash 64`・`DepthLimit 0`（上限なし）。256MB は `none` が減るが、詰まないと分かるまで最大3.5秒かかる。
   - すべての応手で詰めば続行。1つでも詰まなければ詰みを逃した。結論が出なければ（時間切れ・`none`）、今までどおり mini の `score mate` で決める。
   - 詰まない応手が見つかっても、mini の最善手が詰まない応手かを知るため、持ち時間の中で残りの応手も調べる。
   - 玉方の応手は mini の最善手。ただし詰みを逃したときに、mini の最善手が詰む応手なら、詰まないと分かった応手で応じる。猶予の長さは今までどおり mini の評価値で決める。

@@ -68,6 +68,14 @@ npm run prepare:mate-engine && npm run build:engine -- mate   # 詰み専用エ�
 npm run smoke:engine -- mini 3 2000
 ```
 
+本家の新しい版に上げるときは、次の順で行います（今の版は本家の `82dc23c2`）。
+
+1. `gh repo sync derbuihan/YaneuraOu --source yaneurao/YaneuraOu --branch master` でフォークの `master` を進め、`tsumeshogi-wasm` に merge する（rebase すると、過去のコミットが指す submodule を取得できなくなる）。
+2. `scripts/prepare-official-mate-engine.sh` の `REV` を同じコミットにし、mini・micro・mate をすべてビルドし直す。
+3. `public/sw.js` の `ENGINE_CACHE` の版を上げる。
+4. `docs/engine-tuning/mate-bench.mjs` で、詰みの判定が悪くなっていないか確かめる（[docs/engine-tuning.md](docs/engine-tuning.md) の結果5）。
+5. フォークを push してから、このリポジトリを push する。
+
 ### 評価関数を取り直す場合
 
 ```bash

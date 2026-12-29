@@ -19,7 +19,7 @@ async function boot(js, opts, evalDir) {
   return { send: (c) => e.postMessage(c), ask };
 }
 const mini = await boot('yaneuraou.mini', [['Threads', '4'], ['USI_Hash', '16'], ['EvalDir', '/eval'], ['NetworkDelay', '0'], ['NetworkDelay2', '0'], ['MinimumThinkingTime', '100']], path.join(dir, 'eval/mini'));
-const mate = await boot('yaneuraou.mate', [['Threads', '1'], ['USI_Hash', '64'], ['DepthLimit', '0'], ['PvInterval', '0']]);
+const mate = await boot('yaneuraou.mate', [['Threads', '1'], ['SolverType', '32bitNodeSolver'], ['USI_Hash', '64'], ['DepthLimit', '0'], ['PvInterval', '0']]);
 const MB = () => mems.map((m) => (m.buffer.byteLength / 1048576).toFixed(0)).join(' / ') + 'MB';
 const line = async (pos, cmd) => { mini.send(pos); const [l] = await mini.ask(cmd, () => true); return l.trim().split(/\s+/).filter(Boolean); };
 const movetime = (rem) => (rem <= 4 ? 300 : rem <= 6 ? 500 : rem <= 8 ? 1000 : 1500);

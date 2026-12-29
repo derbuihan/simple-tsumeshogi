@@ -5,6 +5,7 @@
 //
 // 使い方（リポジトリ直下で。詰み専用エンジンを engine/build.sh mate でビルドしておく）:
 //   node docs/engine-tuning/mate-bench.mjs "$PWD" <問題数> <出力.json> [USI_Hash(MB)=64] [手数の上限=limit|none|+N]
+//   環境変数 SOLVER で SolverType を変えられる（既定はアプリと同じ 32bitNodeSolver）
 //   none: DepthLimit 0（上限なし）。+N: 残り手数 + N 手まで（遠回りの詰みも詰みとみなすときの判定）
 setInterval(() => {}, 1000);
 import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
@@ -24,7 +25,7 @@ const mini = await boot(path.join(ROOT, 'public/engine'), 'yaneuraou.mini.js', '
 for (const c of ['Threads value 1', 'USI_Hash value 16', 'EvalDir value /eval']) mini.send(`setoption name ${c}`);
 await mini.ask('isready', (l) => l === 'readyok');
 const mate = await boot(path.join(ROOT, 'public/engine'), 'yaneuraou.mate.js', 'yaneuraou.mate.wasm');
-for (const c of ['Threads value 1', `USI_Hash value ${HASH}`, 'PvInterval value 0']) mate.send(`setoption name ${c}`);
+for (const c of ['Threads value 1', `SolverType value ${process.env.SOLVER ?? '32bitNodeSolver'}`, `USI_Hash value ${HASH}`, 'PvInterval value 0']) mate.send(`setoption name ${c}`);
 await mate.ask('isready', (l) => l === 'readyok');
 const line = async (pos, cmd) => { mini.send(pos); const [l] = await mini.ask(cmd, () => true); return l.trim().split(/\s+/).filter(Boolean); };
 

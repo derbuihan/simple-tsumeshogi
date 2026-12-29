@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$ROOT/.cache/research/YaneuraOu"
-REV="2bc64b48827a8c4ec4c5418ca3b1dcb25958b7aa"
+REV="82dc23c24e7a2f94c6131499974924322c73771e"
 JOBS="${JOBS:-$(nproc)}"
 
 if [ ! -d "$REPO/.git" ]; then
@@ -13,9 +13,10 @@ fi
 
 git -C "$REPO" fetch --depth 1 origin "$REV"
 git -C "$REPO" checkout --detach "$REV"
-make -C "$REPO/source" -j"$JOBS" \
-  YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE \
-  TARGET_CPU=AVX2 tournament
+# 📝 Makefile の既定は clang++。g++ しか無い環境に合わせて g++ を使う。版を変えたときに古い .o が混ざらないよう clean する
+MAKE_ARGS=(COMPILER=g++ YANEURAOU_EDITION=YANEURAOU_MATE_ENGINE TARGET_CPU=AVX2)
+make -C "$REPO/source" clean "${MAKE_ARGS[@]}"
+make -C "$REPO/source" -j"$JOBS" tournament "${MAKE_ARGS[@]}"
 
 ENGINE="$REPO/source/YaneuraOu-by-gcc"
 if [ ! -x "$ENGINE" ]; then
