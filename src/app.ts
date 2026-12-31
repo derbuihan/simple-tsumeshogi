@@ -6,16 +6,17 @@ import { successFeats, type Feat } from './game/feats';
 import { Session, type FailureReason } from './game/session';
 import { problemStatus, type Outcome } from './history/record';
 import type { HistoryStore } from './history/store';
-import { loadIndex, loadProblem, PROBLEM_LENGTHS } from './problems/loader';
+import { loadIndex, loadProblem } from './problems/loader';
 import { selectProblem } from './problems/selector';
 import { clearUpcoming, fitsLengths, readUpcoming, saveUpcoming, type Upcoming } from './problems/upcoming';
-import { loadCursor, ORDER_LABELS, saveCursor, saveSettings, type QuestionOrder, type Settings } from './settings';
+import { loadCursor, saveCursor, saveSettings, type QuestionOrder, type Settings } from './settings';
 import { applyMove, applyMoves, mustPromote, parseUsiMove, usiSquare } from './shogi/move';
 import { canPromoteType, inPromotionZone, pieceChar } from './shogi/notation';
 import { parseSfen } from './shogi/sfen';
 import type { Color, HandType, Position } from './shogi/types';
 import { BoardView, type Selection } from './ui/boardView';
 import { loadReviewHintSeen, saveReviewHintSeen } from './ui/reviewHint';
+import { settingsDialogHtml, updateSettingsHint } from './ui/settingsView';
 import { streakAfterFailure, streakAfterSuccess } from './ui/ghost/rules';
 import { Sound } from './ui/sound';
 
@@ -158,6 +159,7 @@ export class App {
       }
       this.onAction(e);
     });
+    this.overlay.addEventListener('change', (e) => updateSettingsHint(e.target as HTMLInputElement));
     this.root.querySelector('.app-header')!.addEventListener('click', (e) => this.onAction(e));
     this.history.onChange = () => this.renderHeader();
     // 盤に使える高さ＝画面の高さからヘッダーとパネルを除いた分。文字の大きさや画面の向きが変われば測り直す
@@ -897,7 +899,8 @@ export class App {
         </div>`;
       this.overlay.hidden = false;
     } else if (this.settingsOpen) {
-      this.overlay.innerHTML = this.settingsDialogHtml();
+      const records = Object.values(this.history.records);
+      this.overlay.innerHTML = settingsDialogHtml(this.settings, { tried: records.length, solved: records.filter((r) => r.clears > 0).length });
       this.overlay.hidden = false;
     } else if (this.phase.kind === 'result' && this.phase.dialog === 'open') {
       // 結果のカードは画面の下寄りに出し、背景は薄く暗くして盤の上側（玉の周り）が見えるようにする
@@ -942,38 +945,6 @@ export class App {
           : btn('retry', '再挑戦', 'primary main')}
         <div class="actions">${btn('next', '次の問題', 'secondary')}${btn('line-model', '解答を見る', 'secondary')}</div>
       </div>`;
-  }
-
-  private settingsDialogHtml(): string {
-    const s = this.settings;
-    const records = Object.values(this.history.records);
-    const solved = records.filter((r) => r.clears > 0).length;
-    const lengths = PROBLEM_LENGTHS.map(
-      (n) => `<label class="chip"><input type="checkbox" name="length" value="${n}"${s.lengths.includes(n) ? ' checked' : ''}>${n}手詰</label>`,
-    ).join('');
-    const orders = (Object.keys(ORDER_LABELS) as QuestionOrder[])
-      .map(
-        (o) => `<label class="radio"><input type="radio" name="order" value="${o}"${s.order === o ? ' checked' : ''}>${ORDER_LABELS[o]}${o === 'untried' ? '（おすすめ）' : ''}</label>`,
-      )
-      .join('');
-    return `<form class="dialog settings" role="dialog" aria-modal="true" tabindex="-1" aria-label="出題設定" onsubmit="return false">
-        <h2>出題設定</h2>
-        <fieldset><legend>出題する手数</legend><div class="chips">${lengths}</div></fieldset>
-        <fieldset><legend>出題順序</legend>${orders}</fieldset>
-        <label class="radio"><input type="checkbox" name="showLength"${s.showLength ? ' checked' : ''}>解答中に詰み手数を表示する</label>
-        <label class="radio"><input type="checkbox" name="sound"${s.sound ? ' checked' : ''}>効果音を鳴らす</label>
-        <label class="radio"><input type="checkbox" name="ghost"${s.ghost ? ' checked' : ''}>幽霊を出す</label>
-        <fieldset><legend>評価関数</legend>
-          <label class="radio"><input type="radio" name="variant" value="mini"${s.variant === 'mini' ? ' checked' : ''}>つようら王11mini（標準）</label>
-          <label class="radio"><input type="radio" name="variant" value="micro"${s.variant === 'micro' ? ' checked' : ''}>つようら王11micro（軽量）</label>
-        </fieldset>
-        <p class="sub">挑戦済み ${records.length}問 ・ 自力で正解 ${solved}問</p>
-        <p class="notice settings-error"></p>
-        <div class="actions">
-          <button type="button" class="btn secondary" data-action="settings-cancel">キャンセル</button>
-          <button type="button" class="btn primary" data-action="settings-save">保存</button>
-        </div>
-      </form>`;
   }
 
   private saveSettingsForm(): void {
