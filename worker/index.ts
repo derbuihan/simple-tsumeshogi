@@ -1,11 +1,20 @@
 /**
  * Cloudflare Worker（静的アセット付き）。
- *   /api/history     … 解答履歴（D1）
+ *   /api/sync*       … 解答履歴の同期とコード（D1）
+ *   /api/history     … 解答履歴（D1。更新前の版のアプリ用）
  *   /problems/*.txt  … 問題データ（R2）。同一オリジンで返すので CORS/COEP の考慮が不要
  *   /__dev/problems  … 開発時（cf dev）だけ。POST で問題データをまとめてローカルの R2 に入れる（scripts/upload-problems-local.mjs）
  *   それ以外          … 静的アセット（Vite のビルド結果。_headers で COOP/COEP を付与）
  */
 import { handleHistory, type D1Like } from '../src/history/api';
+import { handleCode, handleJoin, handleSync } from '../src/history/syncApi';
+
+const HISTORY_HANDLERS: Record<string, (request: Request, db: D1Like) => Promise<Response>> = {
+  '/api/history': handleHistory,
+  '/api/sync': handleSync,
+  '/api/sync/code': handleCode,
+  '/api/sync/join': handleJoin,
+};
 
 /** R2 のうち使う部分 */
 interface R2ObjectBodyLike {
@@ -23,9 +32,9 @@ interface RateLimitLike {
 }
 
 export interface Env {
-  /** 解答履歴（D1: history_events） */
+  /** 解答履歴（D1: history_events、history_codes、history_members） */
   HISTORY: D1Like;
-  /** 履歴の書き込み（POST）を IP ごとに制限する。D1 の書き込み枠（無料は1日10万行）を使い切られないように */
+  /** 履歴の POST を IP ごとに制限する。D1 の書き込み枠（無料は1日10万行）を使い切られないように。コードの総当たりも遅くなる */
   HISTORY_WRITE_LIMITER: RateLimitLike;
   PROBLEMS: R2BucketLike;
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -67,13 +76,14 @@ export default {
     const url = new URL(request.url);
     // 📝 import.meta.env.DEV は Vite が置き換える（cf dev では true、ビルドでは false になり分岐ごと消える）
     if (import.meta.env.DEV && url.pathname === '/__dev/problems') return putProblemsForDev(request, env);
-    if (url.pathname === '/api/history') {
+    const history = Object.hasOwn(HISTORY_HANDLERS, url.pathname) ? HISTORY_HANDLERS[url.pathname] : undefined;
+    if (history) {
       if (request.method === 'POST') {
         const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
         const { success } = await env.HISTORY_WRITE_LIMITER.limit({ key: ip });
         if (!success) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } });
       }
-      return handleHistory(request, env.HISTORY);
+      return history(request, env.HISTORY);
     }
     if (url.pathname.startsWith('/problems/')) {
       const m = url.pathname.match(PROBLEM_PATH);

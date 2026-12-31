@@ -14,9 +14,11 @@
     集計は読むとき（`GET /api/history`）に D1 の SQL（`GROUP BY problem_id`）で行い、クライアントは返ってきた集計をそのまま画面に使う。
     読み取りは起動時の1回に、その端末のイベントを全件読む（読み取り枠は1日500万行）。
   - Workers ログを有効（サンプリング 0.2）。Free は枠に達すると止まるだけで課金されない。
-  - 残り: 端末間の履歴同期（ID の引き継ぎ）、CSP、`ssh.houchishoujo.com` の Cloudflare Access（最後にやる）。
-- [ ] **履歴を別の端末に引き継ぐ**
-  - 今は端末ごとに別の履歴。履歴 ID を表示・入力できるようにすれば PC とスマホで共有できる。
+  - 端末間の履歴同期を入れ、起動時の全件集計はやめた（2026-12-31、[sync.md](sync.md)）。
+  - 残り: CSP、`ssh.houchishoujo.com` の Cloudflare Access（最後にやる）。
+- [x] **履歴を別の端末に引き継ぐ**（2026-12-31）
+  - 4文字のコードで端末どうしの履歴をまとめる（[sync.md](sync.md)）。
+- [ ] 全部の端末が新しい版になったら、`/api/history` と `tsume.history.v1` の取り込みを消す（[sync.md](sync.md)）。
 
 ## 問題の質
 

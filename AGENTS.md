@@ -6,13 +6,13 @@ simple-tsumeshogi: a personal PWA for solving real-game tsumeshogi (mate problem
 
 - `src/main.ts` boots the app, tells the boot watchdog in `index.html` that the JS started (`window.__started`), and registers the service worker in production builds only.
 - `src/app.ts` is the single `App` class: the phase state machine (`loading | playing | result | error`), input handling (one delegated click listener reading `data-action`), and rendering with `innerHTML` templates.
-- `src/engine/` talks to the WASM engines over USI. `src/game/` holds the engine-judged attempt (`session.ts`), feats (`feats.ts`) and finishing-move detection (`finish.ts`). `src/history/` holds the answer history (`record.ts` is shared with the Worker and must stay dependency-free; `store.ts` is the local store with an outbox synced to `/api/history`). `src/problems/` loads and selects problems. `src/shogi/` is the rules. `src/ui/` holds the board view, sound (`sound.ts`), move feel (`step.ts`), effects (`effects/`, all motion goes through `AnimationScope`) and the ghost (`ghost/`).
+- `src/engine/` talks to the WASM engines over USI. `src/game/` holds the engine-judged attempt (`session.ts`), feats (`feats.ts`) and finishing-move detection (`finish.ts`). `src/history/` holds the answer history and its sync (`record.ts` and `protocol.ts` are shared with the Worker and must stay dependency-free; `store.ts` is the local store with an outbox synced to `/api/sync`; `syncApi.ts` is the Worker side; `api.ts` is the old `/api/history`, kept for clients that have not updated). `src/problems/` loads and selects problems. `src/shogi/` is the rules. `src/ui/` holds the board view, sound (`sound.ts`), move feel (`step.ts`), effects (`effects/`, all motion goes through `AnimationScope`) and the ghost (`ghost/`).
 - `src/settings.ts` holds the settings and their per-field validation (localStorage `tsume.settings.v1`).
-- `worker/index.ts` is the Cloudflare Worker: `/api/history` (D1, rate-limited writes), `/problems/*` (R2) and `/__dev/*` (dev only). Everything else is static assets. `migrations/` holds the D1 schema.
+- `worker/index.ts` is the Cloudflare Worker: `/api/sync*` and `/api/history` (D1, rate-limited POSTs), `/problems/*` (R2) and `/__dev/*` (dev only). Everything else is static assets. `migrations/` holds the D1 schema.
 - `public/` holds the PWA files (`sw.js`, `manifest.webmanifest`, `_headers`, icons, fonts) and the prebuilt engines in `public/engine/`.
 - `engine/` is the engine build (YaneuraOu submodule and WASM build script). `scripts/` holds data, engine and icon scripts. `.cache/` holds problem data and toolchains and is not committed.
 - `tests/` holds the vitest tests. `tests/d1.ts` replays the migrations on `node:sqlite`.
-- `docs/` holds design notes: `move-feel.md` (sound and motion), `ghost.md`, `engine-tuning.md`, `minimal-hand.md`.
+- `docs/` holds design notes: `move-feel.md` (sound and motion), `ghost.md`, `engine-tuning.md`, `minimal-hand.md`, `sync.md`.
 
 ## Build, Test, and Development
 
@@ -31,7 +31,7 @@ Use TypeScript ES modules and keep the strict compiler settings. Follow the exis
 
 ## Testing
 
-Tests run in the default node environment (no jsdom), so they cover the pure modules: rules, session, feats, finish, ghost rules, history and store, the D1 API, settings and sound pitch. Add a test next to any new pure logic. The DOM, the service worker and the Worker routing are checked by driving the app with `run-app`.
+Tests run in the default node environment (no jsdom), so they cover the pure modules: rules, session, feats, finish, ghost rules, history, store and sync, the D1 APIs, settings and sound pitch. Add a test next to any new pure logic. The DOM, the service worker and the Worker routing are checked by driving the app with `run-app`.
 
 ## Shared with sibling apps
 

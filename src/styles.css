@@ -1087,3 +1087,93 @@ details[open] .set-chevron {
 .set-footer .settings-error {
   color: var(--wrong);
 }
+
+/* 設定画面の「同期」。行の形は .set-row と同じで、行全体を押すものは button にする */
+tsume-sync {
+  display: block;
+  flex: none;
+}
+.set-row--button {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.set-row--button:focus-visible {
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .set-row--button:hover {
+    background: var(--surface-2);
+  }
+}
+.set-row--warn .set-hint {
+  color: var(--wrong);
+}
+.set-action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.set-action--icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+.set-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.set-code {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+.set-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.set-panel p,
+.set-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.set-panel .notice {
+  color: var(--wrong);
+}
+.set-note {
+  padding: 4px 4px 0;
+}
+.set-form {
+  display: flex;
+  gap: 8px;
+}
+.set-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  /* 16px 未満だと iOS がフォーカス時に拡大する */
+  font: inherit;
+  font-size: 16px;
+}

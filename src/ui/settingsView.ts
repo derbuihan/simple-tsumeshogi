@@ -15,9 +15,15 @@ const ICONS = {
   ghost: 'M5 20.500V11a7 7 0 0 1 14 0v9.500l-2.300-1.800-2.400 1.800-2.300-1.800-2.300 1.800-2.400-1.800ZM9.500 10.500v1M14.500 10.500v1',
   chip: 'M7 7h10v10H7ZM10 3.500V7M14 3.500V7M10 17v3.500M14 17v3.500M3.500 10H7M3.500 14H7M17 10h3.500M17 14h3.500',
   record: 'M5 20V11M12 20V4M19 20v-6',
+  cloud: 'M7 18.5a4.5 4.5 0 0 1-.4-9 5.8 5.8 0 0 1 11.2 1.6 3.7 3.7 0 0 1-.8 7.4Z',
+  cloudOff: 'M7 18.5a4.5 4.5 0 0 1-.4-9 5.8 5.8 0 0 1 11.2 1.6 3.7 3.7 0 0 1-.8 7.4ZM4 3.5l16 17',
+  key: 'M8 19.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM11 12.5l8.500-8.500M16 7.500l3 3M13.500 10l2 2',
+  devices: 'M3.500 5.500h12v9h-12ZM3 18.500h9M15.500 9.500h5v10h-5Z',
+  copy: 'M9 9h10v11H9ZM5 15V4h10',
+  sync: 'M19.500 9a8 8 0 0 0-14.700 1M4.500 15a8 8 0 0 0 14.700-1M19.800 4.500v4.700h-4.700M4.200 19.500v-4.700h4.700',
 };
 
-const icon = (name: keyof typeof ICONS, size = 20) =>
+export const icon = (name: keyof typeof ICONS, size = 20) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
 
 const orderLabel = (o: QuestionOrder) => `${ORDER_LABELS[o]}${o === 'untried' ? '（おすすめ）' : ''}`;
@@ -28,7 +34,7 @@ const VARIANTS: Record<EvalVariant, { short: string; label: string }> = {
 };
 
 /** 行の中身（アイコン、項目名と補足1行） */
-const lead = (name: keyof typeof ICONS, title: string, hint: string, hintName = '') =>
+export const lead = (name: keyof typeof ICONS, title: string, hint: string, hintName = '') =>
   `<span class="set-icon">${icon(name)}</span>
    <span class="set-text"><span class="set-title">${title}</span><span class="set-hint"${hintName ? ` data-hint="${hintName}"` : ''}>${hint}</span></span>`;
 
@@ -81,6 +87,7 @@ export function settingsDialogHtml(s: Settings, stats: { tried: number; solved: 
            </div>`,
         )}
         ${group('記録', `<div class="set-row">${lead('record', 'これまでの記録', `挑戦済み ${stats.tried}問 ・ 自力で正解 ${stats.solved}問`)}</div>`)}
+        <tsume-sync></tsume-sync>
       </div>
       <footer class="set-footer">
         <p class="notice settings-error" role="alert"></p>

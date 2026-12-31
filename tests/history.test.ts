@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyEvent,
-  applyEvents,
-  emptyHistory,
   isValidEvent,
   problemStatus,
   type HistoryEvent,
@@ -47,12 +45,13 @@ describe('履歴レコード', () => {
     expect(problemStatus(undefined)).toBe('untried');
   });
 
-  it('同じイベントは二重に適用しない', () => {
-    const h = emptyHistory();
-    const e = ev('mate5/001/2', 'shortest', 5);
-    expect(applyEvents(h, [e])).toBe(1);
-    expect(applyEvents(h, [e, ev('mate5/001/2', 'fail')])).toBe(1);
-    expect(h.records['mate5/001/2'].attempts).toBe(2);
+  it('後から届いた古い解答は、最初のクリアだけを前にずらす', () => {
+    const r: Records = {};
+    const older = ev('mate5/001/2', 'shortest', 5);
+    applyEvent(r, ev('mate5/001/2', 'fail'));
+    applyEvent(r, ev('mate5/001/2', 'clear', 7));
+    applyEvent(r, older);
+    expect(r['mate5/001/2']).toMatchObject({ attempts: 3, bestMoves: 5, firstClearAt: older.at, lastOutcome: 'clear' });
   });
 
   it('不正なイベントは捨てる', () => {

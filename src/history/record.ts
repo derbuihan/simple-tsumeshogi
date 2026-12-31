@@ -1,5 +1,5 @@
 /**
- * 解答履歴。ブラウザ（src/history/store.ts）と Worker（worker/index.ts）で共有する。
+ * 解答履歴。ブラウザ（src/history/store.ts）と Worker（src/history/api.ts、syncApi.ts）で共有する。
  * 依存の無い純粋な TypeScript に保つこと。
  */
 
@@ -82,7 +82,8 @@ export function applyEvent(records: Records, ev: HistoryEvent): void {
   }
   if (isClear(ev.outcome)) {
     if (ev.moves !== undefined && (r.bestMoves === undefined || ev.moves < r.bestMoves)) r.bestMoves = ev.moves;
-    r.firstClearAt ??= ev.at;
+    // ほかの端末の解答は後から届くので、適用した順ではなく時刻の早い方を残す
+    r.firstClearAt = Math.min(r.firstClearAt ?? ev.at, ev.at);
   }
   if (ev.at >= r.lastAt) {
     r.lastAt = ev.at;
@@ -101,33 +102,6 @@ export type ProblemStatus = 'untried' | 'unsolved' | 'solved';
 export function problemStatus(r: ProblemRecord | undefined): ProblemStatus {
   if (!r) return 'untried';
   return r.clears > 0 ? 'solved' : 'unsolved';
-}
-
-/** 端末の localStorage に保存する集計の形（サーバーの集計は D1 の SQL で作る。api.ts） */
-export interface StoredHistory {
-  version: 1;
-  records: Records;
-  /** 直近に適用したイベント ID（再送による二重適用を防ぐ） */
-  recentEventIds: string[];
-}
-
-export const RECENT_EVENT_LIMIT = 1000;
-
-export const emptyHistory = (): StoredHistory => ({ version: 1, records: {}, recentEventIds: [] });
-
-/** 未適用のイベントだけを適用する。適用した件数を返す */
-export function applyEvents(h: StoredHistory, events: readonly HistoryEvent[]): number {
-  const seen = new Set(h.recentEventIds);
-  let n = 0;
-  for (const ev of events) {
-    if (!isValidEvent(ev) || seen.has(ev.id)) continue;
-    applyEvent(h.records, ev);
-    seen.add(ev.id);
-    h.recentEventIds.push(ev.id);
-    n++;
-  }
-  if (h.recentEventIds.length > RECENT_EVENT_LIMIT) h.recentEventIds.splice(0, h.recentEventIds.length - RECENT_EVENT_LIMIT);
-  return n;
 }
 
 const OUTCOMES = new Set<Outcome>(['shortest', 'clear', 'clear-after-viewing', 'fail', 'giveup']);

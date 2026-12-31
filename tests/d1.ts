@@ -25,5 +25,5 @@ export const memoryD1 = () => {
       return [];
     },
   };
-  return { db, count: () => (sqlite.prepare('SELECT COUNT(*) AS n FROM history_events').get() as { n: number }).n };
+  return { db, sqlite, count: () => (sqlite.prepare('SELECT COUNT(*) AS n FROM history_events').get() as { n: number }).n };
 };

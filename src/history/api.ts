@@ -1,10 +1,11 @@
 /**
  * /api/history のハンドラ。Worker（worker/index.ts）から呼ばれる。
+ * 今の版のアプリは使わず、/api/sync（syncApi.ts）を使う。更新前の版を開いたままの端末のために残している。
  *
  *   GET  /api/history                  → { records }   （問題ごとの集計。D1 の SQL で集計して返す）
  *   POST /api/history { events: [...] } → { received }   （有効なイベントの数。追記済みの再送は無視される）
  *
- * 履歴は追記専用のイベントの表（D1: history_events）1つだけ。集計は読むときに SQL（GROUP BY）で行い、
+ * 解答は追記専用のイベントの表（D1: history_events）に入る。集計は読むときに SQL（GROUP BY）で行い、
  * クライアントは返ってきた集計をそのまま使う。同じ (device_id, id) の再送は無視される（二重にならない）。
  *
  * 認証は無い（誰でも呼べる）。履歴は、端末が作る推測できないランダムな ID（ヘッダー x-history-id、UUID）ごとに分ける。
@@ -27,7 +28,7 @@ const MAX_EVENTS_PER_REQUEST = 500;
 const MAX_BODY_BYTES = 128 * 1024;
 const HISTORY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const json = (body: unknown, status = 200) =>
+export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },

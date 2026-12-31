@@ -63,7 +63,12 @@ const SYNC_WAIT_MS = 3000;
 const MIN_REPLY_DELAY_MS = 320;
 
 const STATUS_LABEL = { untried: '初挑戦', unsolved: '未正解', solved: '正解済み' } as const;
-const SYNC_LABEL = { synced: '履歴は同期済み', pending: '履歴を同期中', offline: '履歴はこの端末に保存中（未同期）' } as const;
+const SYNC_LABEL = {
+  synced: '履歴は同期済み',
+  syncing: '履歴を同期中',
+  pending: '未送信の履歴はこの端末に保存中',
+  offline: '履歴はこの端末に保存中（未同期）',
+} as const;
 
 export class App {
   private engine: EngineClient | null = null;

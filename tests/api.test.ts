@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleHistory } from '../src/history/api';
-import { applyEvents, emptyHistory, type HistoryEvent, type Records } from '../src/history/record';
+import { applyEvent, type HistoryEvent, type Records } from '../src/history/record';
 import { memoryD1 } from './d1';
 
 const ID_A = '11111111-1111-4111-8111-111111111111';
@@ -28,7 +28,7 @@ describe('/api/history', () => {
     expect((await records(db))['mate3/000/1']).toMatchObject({ attempts: 2, shortest: 1, fails: 1, bestMoves: 3 });
   });
 
-  it('SQL の集計は、クライアントの applyEvents と同じ結果になる', async () => {
+  it('SQL の集計は、クライアントの applyEvent と同じ結果になる', async () => {
     const { db } = memoryD1();
     const outcomes = ['shortest', 'clear', 'clear-after-viewing', 'fail', 'giveup'];
     // at が前後する・同じ時刻・手数が無い、を含む（at は一意にしない）
@@ -40,18 +40,9 @@ describe('/api/history', () => {
       at: 1000 + ((i * 13) % 17),
     })) as HistoryEvent[];
     await handleHistory(post(events), db);
-    const expected = emptyHistory();
-    applyEvents(expected, events);
-    const actual = await records(db);
-    // firstClearAt は「最初に適用した」ではなく「最も早い at」なので、at の最小で比べる
-    for (const [problemId, r] of Object.entries(expected.records)) {
-      const clears = events.filter((e) => e.problemId === problemId && e.outcome !== 'fail' && e.outcome !== 'giveup');
-      const { firstClearAt, ...rest } = r;
-      expect(actual[problemId], problemId).toMatchObject(rest);
-      expect(actual[problemId].firstClearAt).toBe(clears.length ? Math.min(...clears.map((e) => e.at)) : undefined);
-      void firstClearAt;
-    }
-    expect(Object.keys(actual).sort()).toEqual(Object.keys(expected.records).sort());
+    const expected: Records = {};
+    for (const e of events) applyEvent(expected, e);
+    expect(await records(db)).toEqual(expected);
   });
 
   it('履歴 ID ごとに分かれ、他の ID からは見えない', async () => {
