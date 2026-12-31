@@ -5,6 +5,10 @@ export type UsiMove =
   | { kind: 'move'; from: number; to: number; promote: boolean }
   | { kind: 'drop'; type: HandType; to: number };
 
+/** 文字列が USI の指し手の形式になっているか */
+export const isUsiMove = (value: unknown): value is string =>
+  typeof value === 'string' && /^(?:[1-9][a-i][1-9][a-i]\+?|[PLNSGBR]\*[1-9][a-i])$/.test(value);
+
 const parseSquare = (s: string): number => {
   const file = Number(s[0]);
   const rank = s.charCodeAt(1) - 'a'.charCodeAt(0);

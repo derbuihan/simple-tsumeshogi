@@ -3,7 +3,8 @@ import { MateClient } from './engine/MateClient';
 import { finishOf } from './game/finish';
 import type { Problem } from './game/problem';
 import { successFeats, type Feat } from './game/feats';
-import { Session, type FailureReason } from './game/session';
+import { clearAttempt, readAttempt, writeAttempt, type SavedAttempt } from './game/savedAttempt';
+import { Session, type FailureReason, type SessionProgress } from './game/session';
 import { problemStatus, type Outcome } from './history/record';
 import type { HistoryStore } from './history/store';
 import { loadIndex, loadProblem } from './problems/loader';
@@ -80,6 +81,10 @@ export class App {
   private queued: { move: string; at: number } | null = null;
   /** 挑戦を始めるたびに増やす（古い挑戦の準備の続きを捨てるため） */
   private attemptSeq = 0;
+  /** この画面の挑戦が端末の保存枠を持っているかを確かめるための ID */
+  private attemptId: string | null = null;
+  /** 再開時、エンジンの準備を待つ間に盤へ出す手順 */
+  private resumeProgress: SessionProgress | null = null;
   /** 次に出す問題（裏で選んで取得する） */
   private upcoming: Promise<Upcoming | null> | null = null;
   /** 次の問題を選び直すたびに増やす（古い取得の結果を保存しないため） */
@@ -99,7 +104,7 @@ export class App {
   private phase: Phase = { kind: 'loading', message: '問題を読み込み中…' };
   private selection: Selection = null;
   private pendingPromotion: { promote: string; plain: string } | null = null;
-  private confirmGiveup = false;
+  private confirmation: 'giveup' | 'skip' | null = null;
   /** 結果を出すたびに増やす（古い結果のカードを出さないため） */
   private resultSeq = 0;
   private dialogOpenedAt = 0;
@@ -195,13 +200,14 @@ export class App {
   }
 
   /**
-   * 起動する。前回保存した次の問題があれば、通信もエンジンも待たずにすぐ盤に出す。
+   * 起動する。中断した問題、または前回保存した次の問題を、通信もエンジンも待たずに盤に出す。
    * 履歴の同期とエンジンの読み込みは裏で進める。返す Promise はエンジンの読み込みまで済んだら解決する
    */
   async start(): Promise<void> {
     this.synced = Promise.race([this.history.sync(), new Promise((r) => setTimeout(r, SYNC_WAIT_MS))]);
     const engines = this.loadEngines();
-    const stored = readUpcoming(this.settings.lengths);
+    const saved = readAttempt();
+    const stored = saved ?? readUpcoming(this.settings.lengths);
     if (stored) {
       this.show(stored);
     } else {
@@ -214,7 +220,7 @@ export class App {
         return;
       }
     }
-    void this.beginAttempt();
+    void this.beginAttempt(saved ?? undefined);
     this.prefetchNext();
     await engines.catch(() => undefined);
   }
@@ -271,19 +277,41 @@ export class App {
     this.viewedAnswer = false;
     this.lastAttempt = [];
     this.session = null;
+    clearUpcoming(problem.id);
+  }
+
+  private saveProgress(progress: SessionProgress, expectedId?: string): void {
+    if (!this.problem || !this.attemptId) return;
+    writeAttempt({
+      attemptId: this.attemptId,
+      problem: this.problem,
+      notice: this.problemNotice,
+      viewedAnswer: this.viewedAnswer,
+      progress,
+    }, expectedId);
+  }
+
+  private clearProgress(): void {
+    if (this.attemptId) clearAttempt(this.attemptId);
+    this.attemptId = null;
   }
 
   /**
-   * 問題の初期局面から挑戦を始める。盤はすぐ操作できるようにし、エンジンの準備は裏で待つ。
-   * 準備が済む前に指した1手目は、準備が済んでから王手か確かめて指す
+   * 初期局面または保存した局面から挑戦を始める。盤はエンジンの準備を待たずに表示する。
+   * 初期局面で準備が済む前に指した手は、準備が済んでから王手か確かめて指す
    */
-  private async beginAttempt(): Promise<void> {
+  private async beginAttempt(saved?: SavedAttempt): Promise<void> {
     const problem = this.problem;
     if (!problem) return;
     const seq = ++this.attemptSeq;
+    const previousId = saved?.attemptId ?? this.attemptId ?? undefined;
     this.selection = null;
     this.queued = null;
     this.session = null;
+    this.attemptId = crypto.randomUUID();
+    this.resumeProgress = saved?.progress ?? null;
+    if (saved) this.viewedAnswer = saved.viewedAnswer;
+    this.saveProgress(saved?.progress ?? { moves: [], missedAt: null, graceLeft: 0 }, previousId);
     this.phase = { kind: 'playing', thinking: false };
     this.render();
     try {
@@ -291,10 +319,11 @@ export class App {
       this.engine = engine;
       this.mateSolver = mateSolver;
       if (seq !== this.attemptSeq) return;
-      const session = new Session(problem, engine, { mateSolver: mateSolver ?? undefined });
+      const session = new Session(problem, engine, { mateSolver: mateSolver ?? undefined, progress: saved?.progress });
       const state = await session.start();
       if (seq !== this.attemptSeq) return;
       this.session = session;
+      this.resumeProgress = null;
       // 待っている間に指した1手目（TS は await をまたいでも上の null 代入のままと見なすので型を戻す）
       const queued = this.queued as App['queued'];
       this.queued = null;
@@ -314,19 +343,26 @@ export class App {
   }
 
   private async nextProblem(): Promise<void> {
+    const previous = this.phase;
+    if (previous.kind === 'loading') return;
     this.attemptSeq++;
     this.phase = { kind: 'loading', message: '問題を読み込み中…' };
     this.render();
     try {
       const pending = this.upcoming;
       this.upcoming = null;
-      let next = pending ? await pending : null;
+      let next = (pending ? await pending : null) ?? readUpcoming(this.settings.lengths);
       if (!next || next.problem.id === this.problem?.id || !fitsLengths(next, this.settings.lengths)) next = await this.pickProblem();
+      if (next.problem.id === this.problem?.id) throw new Error('別の問題を取得できませんでした');
       this.show(next);
       void this.beginAttempt();
       this.prefetchNext();
     } catch (e) {
-      this.fail(e);
+      if (previous.kind === 'playing') {
+        console.warn('次の問題を取得できませんでした', e);
+        this.phase = { ...previous, notice: '次の問題を読み込めませんでした。もう一度お試しください' };
+        this.render();
+      } else this.fail(e);
     }
   }
 
@@ -367,7 +403,7 @@ export class App {
       }
       this.afterState(state);
     } catch (e) {
-      this.fail(e);
+      if (this.session === session) this.fail(e);
     }
   }
 
@@ -376,6 +412,7 @@ export class App {
     switch (state.kind) {
       case 'attacker-turn':
         this.phase = { kind: 'playing', thinking: false };
+        if (this.attemptId) this.saveProgress(session.progress, this.attemptId);
         break;
       case 'success': {
         this.lastAttempt = session.moves.slice();
@@ -384,6 +421,7 @@ export class App {
         const snapshot = before && { ...before };
         const outcome: Outcome = this.viewedAnswer ? 'clear-after-viewing' : state.moves <= length ? 'shortest' : 'clear';
         this.history.record(id, outcome, state.moves);
+        this.clearProgress();
         const feats = successFeats({
           problemId: id,
           length,
@@ -399,6 +437,7 @@ export class App {
         this.lastAttempt = session.moves.slice();
         this.showResult({ kind: 'failure', reason: state.reason, missedAt: state.missedAt });
         this.history.record(session.problem.id, 'fail');
+        this.clearProgress();
         break;
       case 'thinking':
         break;
@@ -481,7 +520,8 @@ export class App {
 
   /** エンジンの準備中で、1手目をまだ指していない */
   private get preparing(): boolean {
-    return this.phase.kind === 'playing' && !this.phase.thinking && !this.session && !this.queued && !!this.problem;
+    return this.phase.kind === 'playing' && !this.phase.thinking && !this.session && !this.resumeProgress?.moves.length &&
+      !this.queued && !!this.problem;
   }
 
   /** 準備中の1手目を保留する。盤には指した手を出し、玉方が考えている表示にする */
@@ -590,19 +630,33 @@ export class App {
       case 'retry':
         void this.beginAttempt();
         return;
+      case 'skip':
+        if (phase.kind !== 'playing' || phase.thinking || !this.session) return;
+        if (!this.session.moves.length) {
+          void this.nextProblem();
+          return;
+        }
+        this.confirmation = 'skip';
+        break;
       case 'giveup':
-        this.confirmGiveup = true;
+        this.confirmation = 'giveup';
         break;
-      case 'giveup-cancel':
-        this.confirmGiveup = false;
+      case 'confirm-cancel':
+        this.confirmation = null;
         break;
+      case 'skip-ok':
+        this.confirmation = null;
+        void this.nextProblem();
+        return;
       case 'giveup-ok':
-        this.confirmGiveup = false;
+        this.confirmation = null;
         // エンジンの準備中なら、準備の続きで挑戦を始めないようにする
         this.attemptSeq++;
         this.queued = null;
         this.lastAttempt = this.session?.moves.slice() ?? [];
         if (this.problem) this.history.record(this.problem.id, 'giveup');
+        this.clearProgress();
+        this.resumeProgress = null;
         this.viewedAnswer = true;
         this.shrinkGhost();
         this.board.ghost?.sleepLater();
@@ -664,7 +718,7 @@ export class App {
   private closeTopDialog(): boolean {
     const phase = this.phase;
     if (this.pendingPromotion) this.pendingPromotion = null;
-    else if (this.confirmGiveup) this.confirmGiveup = false;
+    else if (this.confirmation) this.confirmation = null;
     else if (this.settingsOpen) this.settingsOpen = false;
     else if (phase.kind === 'result' && phase.dialog === 'open') this.phase = { ...phase, dialog: 'closed' };
     else return false;
@@ -761,12 +815,15 @@ export class App {
       lastMove = this.session.moves.at(-1) ?? null;
     } else {
       position = parseSfen(p.sfen);
-      if (this.queued) {
+      if (this.resumeProgress?.moves.length) {
+        position = applyMoves(position, this.resumeProgress.moves);
+        lastMove = this.resumeProgress.moves.at(-1) ?? null;
+      } else if (this.queued) {
         position = applyMove(position, this.queued.move);
         lastMove = this.queued.move;
       }
     }
-    const interactive = (this.checks.length > 0 || this.preparing) && !this.pendingPromotion && !this.confirmGiveup && !this.settingsOpen;
+    const interactive = (this.checks.length > 0 || this.preparing) && !this.pendingPromotion && !this.confirmation && !this.settingsOpen;
     const showReviewControls = phase.kind === 'result' && phase.result.kind === 'failure' && phase.result.reason !== 'giveup';
     this.board.render({
       position,
@@ -784,7 +841,7 @@ export class App {
 
   /**
    * 下のパネル。問題を切り替える操作は一番下に置く
-   * （左：やり直す・再挑戦、右：解答を見る・次の問題）。
+   * （左：やり直す・再挑戦、右：次の問題）。
    */
   private renderPanel(): void {
     const phase = this.phase;
@@ -802,17 +859,18 @@ export class App {
         break;
       case 'playing': {
         const moved = (this.session?.moves.length ?? 0) > 0;
+        const restoring = !this.session && !!this.resumeProgress?.moves.length;
         // お知らせ（その駒では王手できない、など）があれば手番の案内の代わりに出す
         const notice = phase.notice ?? (moved ? undefined : this.problemNotice);
-        const status = phase.thinking
-          ? '<span class="spinner"></span>玉方が考えています…'
-          : notice
-            ? `<span class="notice">${escapeHtml(notice)}</span>`
-            : `あなたの手番です。王手をかけてください${this.settings.showLength && p ? `（${p.length}手詰）` : ''}`;
+        let status = `あなたの手番です。王手をかけてください${this.settings.showLength && p ? `（${p.length}手詰）` : ''}`;
+        if (phase.thinking) status = '<span class="spinner"></span>玉方が考えています…';
+        else if (restoring) status = '<span class="spinner"></span>続きの局面を準備中…';
+        else if (notice) status = `<span class="notice">${escapeHtml(notice)}</span>`;
         html = `<p class="status">${status}</p>
-          <div class="actions">
+          <div class="actions play-actions">
             ${btn('retry', 'やり直す', 'secondary', phase.thinking || !moved)}
-            ${btn('giveup', '解答を見る', 'secondary', phase.thinking)}
+            ${btn('giveup', '解答を見る', 'secondary', phase.thinking || restoring)}
+            ${btn('skip', '次の問題へ', 'secondary', phase.thinking || !this.session)}
           </div>`;
         break;
       }
@@ -893,13 +951,16 @@ export class App {
           <button type="button" class="btn ghost" data-action="promote-cancel">キャンセル</button>
         </div>`;
       this.overlay.hidden = false;
-    } else if (this.confirmGiveup) {
-      this.overlay.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="解答を表示しますか">
-          <p><strong>解答を表示しますか？</strong></p>
-          <p class="sub">この挑戦はギブアップとして記録されます。</p>
+    } else if (this.confirmation) {
+      const skipping = this.confirmation === 'skip';
+      const label = skipping ? '次の問題へ進みますか' : '解答を表示しますか';
+      const description = skipping ? 'この問題の途中経過は破棄されます。' : 'この挑戦はギブアップとして記録されます。';
+      this.overlay.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="${label}">
+          <p><strong>${label}？</strong></p>
+          <p class="sub">${description}</p>
           <div class="actions">
-            <button type="button" class="btn secondary" data-action="giveup-cancel">キャンセル</button>
-            <button type="button" class="btn primary" data-action="giveup-ok">解答を見る</button>
+            <button type="button" class="btn secondary" data-action="confirm-cancel">キャンセル</button>
+            <button type="button" class="btn primary" data-action="${skipping ? 'skip-ok' : 'giveup-ok'}">${skipping ? '次の問題へ' : '解答を見る'}</button>
           </div>
         </div>`;
       this.overlay.hidden = false;

@@ -21,3 +21,7 @@ export function parseProblemLine(id: string, line: string): Problem {
   if (turn !== 'b' && turn !== 'w') throw new Error(`invalid problem sfen: ${sfen}`);
   return { id, length: solution.length, sfen: sfen.trim(), solution, attacker: turn };
 }
+
+export function formatProblemLine(problem: Problem): string {
+  return `${problem.sfen} moves ${problem.solution.join(' ')}`;
+}

@@ -96,6 +96,13 @@ export type SessionState =
   /** missedAt: 詰みを逃した攻方の手（1始まりの手数）。詰みを逃したのでなければ undefined */
   | { kind: 'failure'; reason: FailureReason; missedAt?: number };
 
+/** 玉方の応手まで終わり、攻方の手番に戻った時点の進行状況 */
+export interface SessionProgress {
+  moves: readonly string[];
+  missedAt: number | null;
+  graceLeft: number;
+}
+
 export interface SessionOptions {
   /** 詰み専用エンジン。無ければ mini の探索結果だけで判定する */
   mateSolver?: MateSolverLike;
@@ -103,6 +110,7 @@ export interface SessionOptions {
   movetimeMs?: (remainingPlies: number) => number;
   /** 0以上1未満の乱数（テスト用に差し替える） */
   random?: () => number;
+  progress?: SessionProgress;
 }
 
 /**
@@ -146,6 +154,15 @@ export class Session {
     this.mateSolver = options.mateSolver;
     this.position = parseSfen(problem.sfen);
     this.remember();
+    if (options.progress) {
+      for (const move of options.progress.moves) this.push(move);
+      this.missedAt = options.progress.missedAt;
+      this.graceLeft = options.progress.graceLeft;
+    }
+  }
+
+  get progress(): SessionProgress {
+    return { moves: this.moves.slice(), missedAt: this.missedAt, graceLeft: this.graceLeft };
   }
 
   get enginePosition() {
@@ -157,7 +174,7 @@ export class Session {
     return this.movetimeMs(this.problem.length - this.moves.length - 1);
   }
 
-  /** 初期局面の王手を取得して攻方の手番にする */
+  /** 初期局面または再開する局面の王手を取得して攻方の手番にする */
   async start(): Promise<SessionState> {
     return this.toAttackerTurn();
   }

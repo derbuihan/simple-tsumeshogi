@@ -127,6 +127,31 @@ describe('Session', () => {
     expect(s.moves).toEqual(['6h5g+', '4h5g', 'B*6f', '5g4h', '6f8h', '4h5h']);
   });
 
+  it('保存から再開すると、応手と猶予を引き継ぎ残りの手番から指せる', async () => {
+    const before = new Session(problem, mockEngine({
+      '': { checks: ['6h5g+'] },
+      '6h5g+': { legal: ['4h5g'], think: cp(-2500, '4h5g') },
+      '6h5g+ 4h5g': { checks: ['B*6f'] },
+    }), { random: () => 0.99 });
+    await before.start();
+    await before.playAttacker('6h5g+');
+    const progress = before.progress;
+    expect(progress).toEqual({ moves: ['6h5g+', '4h5g'], missedAt: 1, graceLeft: 2 });
+
+    const resumed = new Session(problem, mockEngine({
+      '6h5g+ 4h5g': { checks: ['B*6f'] },
+      '6h5g+ 4h5g B*6f': { legal: ['5g4h'], think: cp(-2400, '5g4h') },
+      '6h5g+ 4h5g B*6f 5g4h': { checks: ['6f8h'] },
+      '6h5g+ 4h5g B*6f 5g4h 6f8h': { legal: ['4h5h'], think: cp(-2300, '4h5h') },
+    }), { progress });
+    expect(resumed.position).toEqual(before.position);
+    expect(await resumed.start()).toEqual({ kind: 'attacker-turn', checks: ['B*6f'] });
+    expect((await resumed.playAttacker('B*6f')).kind).toBe('attacker-turn');
+    expect(resumed.progress.graceLeft).toBe(1);
+    expect(await resumed.playAttacker('6f8h')).toEqual({ kind: 'failure', reason: 'no-mate', missedAt: 1 });
+    expect(progress.moves).toEqual(['6h5g+', '4h5g']);
+  });
+
   it('猶予中に評価値が崩れたら猶予を残していても不正解', async () => {
     const engine = mockEngine({
       '': { checks: ['6h5g+'] },
@@ -208,7 +233,7 @@ describe('Session', () => {
     await expect(s.playAttacker('9f9e')).rejects.toThrow();
   });
 
-  it('連続王手の千日手（同一局面4回）は不正解', async () => {
+  it.each([false, true])('連続王手の千日手（同一局面4回）は不正解（途中で再開: %s）', async (resume) => {
     // 角の王手 → 玉が逃げる → 角を戻して王手 → 玉が戻る … を繰り返す想定のモック
     const tree: Record<string, Node> = {};
     const seq: string[] = [];
@@ -221,10 +246,16 @@ describe('Session', () => {
       seq.push(moves[i + 1]);
     }
     tree[seq.join(' ')] = { checks: ['5g4f'] };
-    const s = new Session(problem, mockEngine(tree));
+    let s = new Session(problem, mockEngine(tree));
     let st = await s.start();
     let n = 0;
-    while (st.kind === 'attacker-turn' && n++ < 20) st = await s.playAttacker(st.checks[0]);
+    while (st.kind === 'attacker-turn' && n++ < 20) {
+      st = await s.playAttacker(st.checks[0]);
+      if (resume && n === 5) {
+        s = new Session(problem, mockEngine(tree), { progress: s.progress });
+        st = await s.start();
+      }
+    }
     expect(st).toEqual({ kind: 'failure', reason: 'repetition' });
   });
 });

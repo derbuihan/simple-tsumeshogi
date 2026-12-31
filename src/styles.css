@@ -575,6 +575,10 @@ button {
 .actions > .btn {
   flex: 1;
 }
+.play-actions > .btn {
+  min-width: 0;
+  padding-inline: 4px;
+}
 .btn {
   min-height: 44px;
   border-radius: var(--radius);

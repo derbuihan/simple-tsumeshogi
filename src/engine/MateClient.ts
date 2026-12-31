@@ -1,14 +1,12 @@
+import { isUsiMove } from '../shogi/move';
 import { positionCommand, type EnginePosition, type MateSolverLike, type MateVerdict } from './types';
 import { UsiEngine } from './UsiEngine';
-
-/** "checkmate 7g7f ..." の最初の手（詰み手順）。nomate / timeout / none などは手ではない */
-const MOVE = /^([1-9][a-i][1-9][a-i]\+?|[PLNSGBR]\*[1-9][a-i])$/;
 
 /** checkmate 行の判定 */
 export function parseCheckmate(line: string): MateVerdict {
   const first = line.split(/\s+/)[1] ?? '';
   if (first === 'nomate') return 'nomate';
-  return MOVE.test(first) ? 'mate' : 'unknown';
+  return isUsiMove(first) ? 'mate' : 'unknown';
 }
 
 /**
